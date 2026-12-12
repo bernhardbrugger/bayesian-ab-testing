@@ -64,6 +64,8 @@ pip install "git+https://github.com/bernhardbrugger/bayesian-ab-testing.git"
 pip install matplotlib   # only needed for posterior_plot
 ```
 
+This package is not on PyPI. The name `bayesian-ab-testing` on PyPI belongs to an unrelated project, so `pip install bayesian-ab-testing` (or `pip install -U bayesian-ab-testing` after a Git install) installs that project instead. To update, rerun the Git command above with `--upgrade`.
+
 Or from a clone:
 
 ```bash
