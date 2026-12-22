@@ -5,14 +5,10 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy import stats
 
-
-def _check_count(value, label: str) -> int:
-    if isinstance(value, bool) or not float(value).is_integer() or value < 0:
-        raise ValueError(f"{label} must be a non-negative whole number, got {value!r}")
-    return int(value)
+from ._base import _check_count, _Posteriors
 
 
-class BayesianABTest:
+class BayesianABTest(_Posteriors):
     """Bayesian A/B test using a Beta-Binomial conjugate model.
 
     Parameters
@@ -32,13 +28,9 @@ class BayesianABTest:
                  n_samples: int = 100_000, seed: Optional[int] = None):
         if prior_alpha <= 0 or prior_beta <= 0:
             raise ValueError("prior_alpha and prior_beta must be > 0")
-        if n_samples < 1:
-            raise ValueError("n_samples must be >= 1")
         self.prior_alpha = prior_alpha
         self.prior_beta = prior_beta
-        self.n_samples = int(n_samples)
-        self.variants: Dict[str, Dict[str, float]] = {}
-        self._rng = np.random.default_rng(seed)
+        self._init_common(n_samples, seed)
 
     # ------------------------------------------------------------------ data
 
@@ -84,50 +76,17 @@ class BayesianABTest:
         v = self.variants[name]
         return stats.beta(v["alpha"], v["beta"])
 
-    def _sample_posteriors(self) -> Dict[str, np.ndarray]:
-        """Draw Monte Carlo samples from all variant posteriors."""
-        return {
-            name: self._rng.beta(v["alpha"], v["beta"], size=self.n_samples)
-            for name, v in self.variants.items()
-        }
+    def _draw(self, name: str, size: int) -> np.ndarray:
+        v = self.variants[name]
+        return self._rng.beta(v["alpha"], v["beta"], size=size)
 
-    def _pair_samples(self, a: str, b: str) -> Tuple[np.ndarray, np.ndarray]:
-        for n in (a, b):
-            if n not in self.variants:
-                raise KeyError(f"Variant '{n}' not found.")
-        va, vb = self.variants[a], self.variants[b]
-        return (self._rng.beta(va["alpha"], va["beta"], size=self.n_samples),
-                self._rng.beta(vb["alpha"], vb["beta"], size=self.n_samples))
+    def _check_hdi(self, dist) -> None:
+        a, b = dist.args
+        if a <= 1 and b <= 1:
+            raise ValueError("The posterior is U-shaped; a highest density interval is not "
+                             "a single interval. Use method='eti'.")
 
     # ------------------------------------------------------------- decisions
-
-    def probability_of_winning(self) -> Dict[str, float]:
-        """Probability that each variant has the highest true conversion rate."""
-        if len(self.variants) < 2:
-            raise ValueError("Need at least 2 variants")
-        samples = self._sample_posteriors()
-        names = list(samples.keys())
-        stacked = np.column_stack([samples[n] for n in names])
-        winners = np.argmax(stacked, axis=1)
-        counts = np.bincount(winners, minlength=len(names))
-        return {name: float(counts[i] / self.n_samples) for i, name in enumerate(names)}
-
-    def prob_better(self, a: str, b: str) -> float:
-        """P(rate of ``a`` > rate of ``b``) for two named variants."""
-        sa, sb = self._pair_samples(a, b)
-        return float(np.mean(sa > sb))
-
-    def expected_loss(self) -> Dict[str, float]:
-        """Expected loss (in absolute conversion rate) of choosing each variant.
-
-        The loss of variant V is the average amount by which the best variant beats V
-        under the posterior; the variant with the smallest loss is the safest choice.
-        """
-        samples = self._sample_posteriors()
-        names = list(samples.keys())
-        stacked = np.column_stack([samples[n] for n in names])
-        best = np.max(stacked, axis=1)
-        return {name: float(np.mean(best - samples[name])) for name in names}
 
     def decision(self, threshold: float = 0.001, min_trials: int = 100) -> Dict[str, object]:
         """A stopping rule based on expected loss ("threshold of caring").
@@ -144,82 +103,9 @@ class BayesianABTest:
         Returns ``{"action": "stop" | "continue", "leader", "expected_loss", "threshold",
         "reason"}``; the leader is the variant with the smallest expected loss.
         """
-        if threshold <= 0:
-            raise ValueError("threshold must be > 0")
         min_trials = _check_count(min_trials, "min_trials")
-        if len(self.variants) < 2:
-            raise ValueError("Need at least 2 variants")
-        losses = self.expected_loss()
-        leader = min(losses, key=losses.get)
-        loss = losses[leader]
         short = [n for n, v in self.variants.items() if v["trials"] < min_trials]
-        if short:
-            action = "continue"
-            reason = f"{', '.join(short)} has fewer than {min_trials} trials"
-        elif loss < threshold:
-            action = "stop"
-            reason = f"expected loss of {leader} is {loss:.5f}, below the threshold {threshold:g}"
-        else:
-            action = "continue"
-            reason = f"expected loss of {leader} is {loss:.5f}, not yet below the threshold {threshold:g}"
-        return {"action": action, "leader": leader, "expected_loss": loss,
-                "threshold": threshold, "reason": reason}
-
-    def lift(self, variant: str, baseline: str, alpha: float = 0.05) -> Dict[str, object]:
-        """Relative uplift of ``variant`` over ``baseline``: (rate_variant - rate_base) / rate_base.
-
-        Returns a dict with the posterior ``mean`` and ``median`` lift, an equal-tailed
-        credible interval ``ci`` at level ``1 - alpha`` and ``prob_positive`` (the probability
-        that the variant is better). Computed by Monte Carlo from the two posteriors.
-        """
-        sv, sb = self._pair_samples(variant, baseline)
-        rel = (sv - sb) / sb
-        lo, hi = np.quantile(rel, [alpha / 2, 1 - alpha / 2])
-        return {
-            "mean": float(np.mean(rel)),
-            "median": float(np.median(rel)),
-            "ci": (float(lo), float(hi)),
-            "prob_positive": float(np.mean(sv > sb)),
-        }
-
-    # ------------------------------------------------------------- intervals
-
-    def credible_interval(self, name: str, alpha: float = 0.05,
-                          method: str = "eti") -> Tuple[float, float]:
-        """Credible interval of a variant's conversion rate at level ``1 - alpha``.
-
-        method="eti" (default): equal-tailed interval, the quantiles at alpha/2 and 1 - alpha/2.
-        method="hdi": highest density interval, the shortest interval holding ``1 - alpha``
-        of the posterior mass. Not defined for U-shaped posteriors (both Beta parameters <= 1),
-        where it raises ValueError.
-        """
-        if not 0 < alpha < 1:
-            raise ValueError("alpha must be between 0 and 1")
-        posterior = self._get_posterior(name)
-        if method == "eti":
-            lower, upper = posterior.ppf(alpha / 2), posterior.ppf(1 - alpha / 2)
-        elif method == "hdi":
-            lower, upper = self._hdi(posterior, alpha)
-        else:
-            raise ValueError("method must be 'eti' or 'hdi'")
-        return (round(float(lower), 6), round(float(upper), 6))
-
-    @staticmethod
-    def _hdi(dist, alpha: float) -> Tuple[float, float]:
-        a, b = dist.args
-        if a <= 1 and b <= 1:
-            raise ValueError("The posterior is U-shaped; a highest density interval is not "
-                             "a single interval. Use method='eti'.")
-        from scipy.optimize import minimize_scalar
-
-        def width(p):
-            return dist.ppf(p + 1 - alpha) - dist.ppf(p)
-
-        res = minimize_scalar(width, bounds=(0.0, alpha), method="bounded",
-                              options={"xatol": 1e-12})
-        # the optimum can sit exactly on the boundary (J-shaped posteriors)
-        p = min((res.x, 0.0, alpha), key=width)
-        return dist.ppf(p), dist.ppf(p + 1 - alpha)
+        return self._decide(threshold, short, f"has fewer than {min_trials} trials")
 
     # ---------------------------------------------------------------- output
 
