@@ -55,6 +55,7 @@ test.posterior_plot()
 - 🔄 **Incremental updates** — Add observations over time
 - 📋 **Summary reports** — Human-readable test summaries
 - 🧮 **Lift estimation** — relative uplift over a baseline with a credible interval
+- 🔢 **Count metrics** — `BayesianCountTest` for events per exposure (Gamma-Poisson)
 - 🎲 **Reproducible** — pass `seed=` for identical results on every run
 
 ## Installation
@@ -122,6 +123,29 @@ test.decision(threshold=0.001, min_trials=500)
 
 The rule bounds the loss you accept even when you look every day: in a simulation with a prior that matches the data, the average regret at the stopping time stays below the threshold (see `test_the_loss_you_accept_holds_even_when_you_peek_after_every_batch`). That is a statement about loss, not about error rates: with a wrong prior, a tiny `min_trials` or a threshold that is too generous you can still stop on a lucky streak. Pick the threshold from costs, not from the data.
 
+### Count metrics
+
+For things that happen any number of times (purchases per visitor, messages per user, errors per thousand requests) use `BayesianCountTest`. You give events and exposure (visitors, users, requests):
+
+```python
+from bayesian_ab import BayesianCountTest
+
+test = BayesianCountTest(seed=42)
+test.add_variant("Old checkout", events=410, exposure=5000)   # purchases, visitors
+test.add_variant("New checkout", events=468, exposure=5000)
+
+test.probability_of_winning()
+# {'Old checkout': 0.02549, 'New checkout': 0.97451}
+test.credible_interval("New checkout")          # events per visitor
+# (0.085485, 0.102456)
+test.lift("New checkout", "Old checkout")["median"]
+# 0.141...
+test.decision(threshold=0.001, min_exposure=2000)["action"]
+# 'stop'
+```
+
+It uses a Gamma-Poisson model, which assumes events arrive independently at a constant rate. If a few users produce most events, the real uncertainty is larger than reported.
+
 ### Incremental Updates
 
 ```python
@@ -170,7 +194,7 @@ Relative uplift is (θ_variant − θ_baseline) / θ_baseline, computed per Mont
 
 ### Limits
 
-Only binary conversion metrics (Beta-Binomial). No multi-armed-bandit allocation, no revenue/continuous metrics. P(best) and the intervals are Monte Carlo estimates (error ≈ 1/√N), so set `seed=` when you need stable numbers in a report.
+Binary conversion metrics (Beta-Binomial) and event counts (Gamma-Poisson). No multi-armed-bandit allocation, no revenue or other continuous metrics. P(best) and the intervals are Monte Carlo estimates (error ≈ 1/√N), so set `seed=` when you need stable numbers in a report.
 
 ## Development
 

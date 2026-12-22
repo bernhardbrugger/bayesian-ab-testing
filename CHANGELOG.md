@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **New:** `BayesianCountTest` (Gamma-Poisson) for event counts per exposure: purchases per visitor, errors per request. Same questions answered as for conversion rates, including the stopping rule.
+- The shared posterior math moved to one base class; seeded results are unchanged.
 - **New:** `decision(threshold, min_trials)`, a stopping rule on expected loss ("threshold of caring"): `stop` or `continue` with the leader, its expected loss and the reason. Tested against a simulation with peeking after every batch. 37 tests.
 - **Fix:** `summary()` no longer raises `UnicodeEncodeError` on Windows when the output is redirected (cp1252); the winner line uses `->` instead of a Unicode arrow. 38 tests.
 - **Fix:** without matplotlib, `posterior_plot()` now says `pip install matplotlib`. It used to suggest `pip install bayesian-ab-testing[plot]`, but that name on PyPI is a different project, so the hint installed someone else's package. 39 tests.
