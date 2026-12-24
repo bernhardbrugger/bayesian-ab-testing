@@ -56,6 +56,7 @@ test.posterior_plot()
 - 📋 **Summary reports** — Human-readable test summaries
 - 🧮 **Lift estimation** — relative uplift over a baseline with a credible interval
 - 🔢 **Count metrics** — `BayesianCountTest` for events per exposure (Gamma-Poisson)
+- 💶 **Metrics with a mean** — `BayesianMeanTest` for revenue per visitor or time on page, from count, mean and standard deviation (Student t)
 - 🎲 **Reproducible** — pass `seed=` for identical results on every run
 
 ## Installation
@@ -146,6 +147,34 @@ test.decision(threshold=0.001, min_exposure=2000)["action"]
 
 It uses a Gamma-Poisson model, which assumes events arrive independently at a constant rate. If a few users produce most events, the real uncertainty is larger than reported.
 
+### Metrics with a mean
+
+For numbers that vary per visitor (revenue per visitor, time on page) use `BayesianMeanTest`. It needs three numbers per variant, which any analytics tool or SQL query gives you: count, mean and sample standard deviation (`numpy.std(x, ddof=1)`, `STDEV.S` in Excel). For revenue per visitor, count every visitor, also those who bought nothing.
+
+```python
+from bayesian_ab import BayesianMeanTest
+
+test = BayesianMeanTest(seed=42)
+test.add_variant("Old shop", count=8000, mean=2.31, sd=14.2)   # euros per visitor
+test.add_variant("New shop", count=8000, mean=2.84, sd=15.9)
+
+test.probability_of_winning()
+# {'Old shop': 0.01302, 'New shop': 0.98698}
+test.difference("New shop", "Old shop")
+# {'mean': 0.53, 'median': 0.53, 'ci': (0.064, 0.999), 'prob_positive': 0.987}  (rounded)
+test.lift("New shop", "Old shop")["median"]
+# 0.229...
+test.decision(threshold=0.05)["action"]   # threshold in euros per visitor
+# 'stop'
+```
+
+- `add_observations(name, count, mean, sd)` adds a batch described by its own three numbers; the result is the same as with all data at once.
+- `lift()` raises an error if the baseline mean is not clearly above zero, because a percentage of almost nothing means nothing. `difference()` always works.
+- Lower is better (load time)? Enter the means with a minus sign and use `difference()`.
+- What you knew before goes in as earlier observations: `BayesianMeanTest(prior_mean=2.5, prior_sd=15, prior_count=200)`. Without it the prior is flat, and the interval equals the classic t interval.
+
+Do not trust it with few visitors when the data are very uneven. In a simulated shop where 5 % of visitors buy and order values have a long tail, the 95 % interval contained the true mean in 82 % of runs with 100 visitors per variant, 93 % with 1,000 and 95 % with 10,000 (2,000 runs each).
+
 ### Incremental Updates
 
 ```python
@@ -176,6 +205,14 @@ With a uniform prior, α₀ = β₀ = 1 (all rates equally likely).
 
 The conjugacy of Beta-Binomial gives us an analytical posterior — no MCMC needed.
 
+### Means
+
+For a metric with a mean, the variance is unknown too. With the usual flat prior p(μ, σ²) ∝ 1/σ², n observations with mean x̄ and standard deviation s give
+
+**Posterior:** μ | data ~ x̄ + (s / √n) · t with n − 1 degrees of freedom
+
+A prior is treated as n₀ earlier observations and pooled with the data. The variants may have different variances.
+
 ### Probability of Winning
 
 To compute P(B > A), we draw N samples from each posterior and count:
@@ -194,7 +231,7 @@ Relative uplift is (θ_variant − θ_baseline) / θ_baseline, computed per Mont
 
 ### Limits
 
-Binary conversion metrics (Beta-Binomial) and event counts (Gamma-Poisson). No multi-armed-bandit allocation, no revenue or other continuous metrics. P(best) and the intervals are Monte Carlo estimates (error ≈ 1/√N), so set `seed=` when you need stable numbers in a report.
+Binary conversion metrics (Beta-Binomial), event counts (Gamma-Poisson) and means (Student t, which relies on the average being roughly normal; see the coverage numbers above). No multi-armed-bandit allocation. P(best) and the intervals are Monte Carlo estimates (error ≈ 1/√N), so set `seed=` when you need stable numbers in a report.
 
 ## Development
 
@@ -203,7 +240,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The tests compare the Monte Carlo results with exact numerical integration of the Beta posteriors. CI runs the tests on Linux and Windows (`.github/workflows/ci.yml`).
+The tests compare the Monte Carlo results with exact numerical integration of the posteriors. CI runs the tests on Linux and Windows (`.github/workflows/ci.yml`).
 
 ## Contributing
 

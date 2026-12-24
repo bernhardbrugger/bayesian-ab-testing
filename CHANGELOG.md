@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **New:** `BayesianMeanTest` for metrics with a mean (revenue per visitor, time on page), from count, mean and standard deviation. Same questions as the other tests plus `difference()` in the unit of the metric; `lift()` is refused when the baseline may be zero or negative.
 - **New:** `BayesianCountTest` (Gamma-Poisson) for event counts per exposure: purchases per visitor, errors per request. Same questions answered as for conversion rates, including the stopping rule.
 - The shared posterior math moved to one base class; seeded results are unchanged.
 - **New:** `decision(threshold, min_trials)`, a stopping rule on expected loss ("threshold of caring"): `stop` or `continue` with the leader, its expected loss and the reason. Tested against a simulation with peeking after every batch. 37 tests.

@@ -35,6 +35,6 @@ P(best), the intervals and the lift are Monte Carlo estimates. Two runs without 
 
 ## Out of scope
 
-The Limits section of the README lists what the package does not do (only binary conversion metrics, no bandit allocation, no revenue or continuous metrics). Please open an issue first if you want to change that, so we can agree on the approach.
+The Limits section of the README lists what the package does not do (for example no bandit allocation). Please open an issue first if you want to change that, so we can agree on the approach.
 
 By contributing you agree that your work is released under the MIT licence of this project.
