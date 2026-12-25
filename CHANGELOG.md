@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **New:** `plan_sample_size()` simulates the stopping rule of `decision()` for expected lifts and says how many visitors a conversion test needs (median and range), how often it picks the better variant and what the pick costs on average. The README now says that this cost can exceed the threshold with the default flat prior.
 - **New:** `BayesianMeanTest` for metrics with a mean (revenue per visitor, time on page), from count, mean and standard deviation. Same questions as the other tests plus `difference()` in the unit of the metric; `lift()` is refused when the baseline may be zero or negative.
 - **New:** `BayesianCountTest` (Gamma-Poisson) for event counts per exposure: purchases per visitor, errors per request. Same questions answered as for conversion rates, including the stopping rule.
 - The shared posterior math moved to one base class; seeded results are unchanged.

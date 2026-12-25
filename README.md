@@ -52,6 +52,7 @@ test.posterior_plot()
 - 📏 **Credible intervals** — equal-tailed (default) or highest density (`method="hdi"`)
 - 📉 **Expected loss** — what you give up, on average, if you pick the wrong variant
 - 🛑 **Stopping rule** — `decision()` says stop or continue from a threshold of caring
+- 🗓️ **Sample size planner** — `plan_sample_size()` simulates how many visitors the stopping rule will need
 - 🔄 **Incremental updates** — Add observations over time
 - 📋 **Summary reports** — Human-readable test summaries
 - 🧮 **Lift estimation** — relative uplift over a baseline with a credible interval
@@ -123,6 +124,39 @@ test.decision(threshold=0.001, min_trials=500)
 ```
 
 The rule bounds the loss you accept even when you look every day: in a simulation with a prior that matches the data, the average regret at the stopping time stays below the threshold (see `test_the_loss_you_accept_holds_even_when_you_peek_after_every_batch`). That is a statement about loss, not about error rates: with a wrong prior, a tiny `min_trials` or a threshold that is too generous you can still stop on a lucky streak. Pick the threshold from costs, not from the data.
+
+### How many visitors will it take?
+
+Before the test starts, `plan_sample_size()` simulates it: many invented tests with the rates you expect, each stopped by the same rule as `decision()`. Give several lifts, because the true one is what you do not know; 0 is "the change does nothing".
+
+```python
+from bayesian_ab import plan_sample_size
+
+plan = plan_sample_size(baseline=0.10, lift=[0, 0.02, 0.05, 0.10, 0.20],
+                        threshold=0.0005, check_every=1000, seed=42)
+plan.summary()
+```
+
+```
+Visitors per variant until the test stops (baseline 10.00%, threshold 0.0005)
+1,000 simulated tests per line, a look every 1,000 visitors per variant, given up at 100,000
+
+true lift  half stop by  8 in 10 stop between  still open  better picked  avg. cost
+    +0.0%         5,000        1,000 - 19,000        0.0%              -    0.00000
+    +2.0%         5,000        1,000 - 17,000        0.0%          69.1%    0.00062
+    +5.0%         4,000        1,000 - 12,000        0.0%          87.3%    0.00064
+   +10.0%         3,000         1,000 - 7,000        0.0%          96.8%    0.00032
+   +20.0%         1,000         1,000 - 3,000        0.0%          99.6%    0.00008
+
+better picked: share of the stopped tests that chose the truly better variant.
+avg. cost: conversion rate given up by the pick, averaged over the stopped tests.
+```
+
+- Plan with the upper end of the range, not the middle: one test in ten takes longer than that.
+- `check_every` is the visitors per variant between two looks, for example one day of traffic. `plan.rows` has the numbers as dicts; a value the tests did not reach by `max_trials` is `None` there and `>100,000` in the table.
+- **The average cost can be above the threshold**, as in the +2 % and +5 % lines. The bound from "When to stop" is an average over all rates your prior allows, and the default flat prior expects far bigger differences than most changes make. A higher `min_trials` helps: with `min_trials=5000` the cost of the +5 % line fell from 0.00066 to 0.00041, while half of the tests then took 6,000 visitors instead of 4,000 (10,000 simulations each).
+- With 1,000 simulated tests a share is off by up to 3 percentage points; raise `simulations` for more.
+- Two variants, conversion rates only, and the plan is as good as the baseline you put in.
 
 ### Count metrics
 
